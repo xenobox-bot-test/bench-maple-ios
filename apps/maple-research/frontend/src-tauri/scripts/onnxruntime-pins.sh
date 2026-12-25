@@ -186,7 +186,7 @@ onnxruntime_ios_device_lib_sha256_for_version() {
       printf '%s\n' "e4d288188f0b520d6676e87ad4a694326a8844618f471b5c8cfcdb69daf66657"
       ;;
     1.23.2:27B52)
-      printf '%s\n' "0000000000000000000000000000000000000000000000000000000000000000"
+      printf '%s\n' "bf26010e8d6f5fd1099667abf5aaacdb3e855adb139075eee0d5f6152b537504"
       ;;
     *)
       echo "No pinned ONNX Runtime iOS device library SHA-256 for version '$1' and Xcode build '${xcode_build}'." >&2
@@ -203,7 +203,7 @@ onnxruntime_ios_simulator_lib_sha256_for_version() {
       printf '%s\n' "0b670a0fce021844551d7bd9fc0c3c4275208375155e0c17254866215ae28736"
       ;;
     1.23.2:27B52)
-      printf '%s\n' "0000000000000000000000000000000000000000000000000000000000000000"
+      printf '%s\n' "68662fb0bca931461d9c07b7bfa76e120b11abbeee128eab0949bd7b9533aaea"
       ;;
     *)
       echo "No pinned ONNX Runtime iOS simulator library SHA-256 for version '$1' and Xcode build '${xcode_build}'." >&2
@@ -220,7 +220,7 @@ onnxruntime_ios_xcframework_sha256_for_version() {
       printf '%s\n' "93cbb699abebba06963ccf1b5c283ea0bbf7b8e9e4664f9b2df726d2808bf18a"
       ;;
     1.23.2:27B52)
-      printf '%s\n' "0000000000000000000000000000000000000000000000000000000000000000"
+      printf '%s\n' "7656f939edbf81587da84aaf48ac1d0b1bab891a84a752623d8ddea1508d0959"
       ;;
     *)
       echo "No pinned ONNX Runtime iOS xcframework SHA-256 for version '$1' and Xcode build '${xcode_build}'." >&2
