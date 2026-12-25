@@ -228,7 +228,7 @@ fn is_attempt_id(value: &str) -> bool {
         && value != "00000000-0000-0000-0000-000000000000"
 }
 
-const NATIVE_AUTH_FAILED_ERROR: &str = "Native authentication failed; restart sign-in";
+const NATIVE_AUTH_FAILED_ERROR: &str = "Native authentication failed; please restart sign-in";
 const NATIVE_AUTH_DEVICE_CLOCK_ERROR: &str = "Native authentication failed because this device's date or time looks wrong. Check the device's date, time and time zone settings, then restart sign-in";
 
 fn map_sdk_error(action: &'static str, error: &maple_sdk::Error) -> String {
