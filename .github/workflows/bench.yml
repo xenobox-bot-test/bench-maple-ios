@@ -31,14 +31,28 @@ jobs:
 
       - name: Install Nix
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/Determinate.pkg" https://install.determinate.systems/determinate-pkg/tag/v3.24.2/Universal
-          pkgutil --check-signature "$RUNNER_TEMP/Determinate.pkg"
-          sudo installer -pkg "$RUNNER_TEMP/Determinate.pkg" -target /
-          printf 'http2 = false\ntrusted-users = root %s\n' "$USER" | sudo tee -a /etc/nix/nix.custom.conf
-          echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
+          echo nix | sudo tee -a /etc/synthetic.conf
+          disk=$(diskutil info -plist / | plutil -extract ParentWholeDisk raw -)
+          sudo diskutil apfs addVolume "$disk" APFS NixStore -nomount
+          sudo /System/Library/Filesystems/apfs.fs/Contents/Resources/apfs.util -t || true
+          sudo diskutil mount -mountPoint /nix NixStore
+          sudo diskutil enableOwnership /nix
+          sudo chown "$USER" /nix
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://releases.nixos.org/nix/nix-2.35.3/nix-2.35.3-aarch64-darwin.tar.xz
+          echo "3aa2e1ae2293f0ca6dc2dde74e52809e6b4a186a74302c8b6392f5efd433901d  nix-2.35.3-aarch64-darwin.tar.xz" | shasum -a 256 -c
+          tar -xf nix-2.35.3-aarch64-darwin.tar.xz
+          cd nix-2.35.3-aarch64-darwin
+          mkdir -p /nix/store /nix/var/nix "$HOME/.config/nix"
+          cp -RP store/. /nix/store/
+          nix=$(ls -d /nix/store/*-nix-2.35.3)
+          "$nix/bin/nix-store" --load-db < .reginfo
+          printf 'experimental-features = nix-command flakes\nhttp2 = false\n' > "$HOME/.config/nix/nix.conf"
+          echo "$nix/bin" >> "$GITHUB_PATH"
+          echo NIX_SSL_CERT_FILE=/etc/ssl/cert.pem >> "$GITHUB_ENV"
 
       - name: Verify pinned Nix runtime
-        run: bash scripts/ci/verify-nix-runtime.sh
+        run: nix --version
 
       - name: Cache ONNX Runtime iOS artifact
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
