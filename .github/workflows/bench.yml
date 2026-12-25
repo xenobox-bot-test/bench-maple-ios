@@ -30,7 +30,9 @@ jobs:
         run: python3 scripts/ci/select-xcode.py
 
       - name: Send nested git downloads through the proxy
-        run: git config --global http.proxy "$HTTPS_PROXY"
+        run: |
+          git config --global http.proxy "$HTTPS_PROXY"
+          git config --global http.sslCAInfo /etc/ssl/cert.pem
 
       - name: Keep Rust build files on the repository disk
         run: |
@@ -65,7 +67,7 @@ jobs:
 
       - name: Cache ONNX Runtime iOS artifact
         id: onnx
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             apps/maple-research/frontend/src-tauri/onnxruntime-ios
