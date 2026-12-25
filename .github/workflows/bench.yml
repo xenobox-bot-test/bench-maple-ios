@@ -29,6 +29,15 @@ jobs:
         id: select_xcode
         run: python3 scripts/ci/select-xcode.py
 
+      - name: Send nested git downloads through the proxy
+        run: git config --global http.proxy "$HTTPS_PROXY"
+
+      - name: Keep Rust build files on the repository disk
+        run: |
+          kept="$HOME/Library/Developer/Xcode/DerivedData/maple-cargo-target"
+          mkdir -p "$kept"
+          ln -s "$kept" apps/maple-research/frontend/src-tauri/target
+
       - name: Install Nix
         run: |
           echo nix | sudo tee -a /etc/synthetic.conf
@@ -55,6 +64,7 @@ jobs:
         run: nix --version
 
       - name: Cache ONNX Runtime iOS artifact
+        id: onnx
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
@@ -66,6 +76,13 @@ jobs:
       - name: Prepare ONNX Runtime iOS artifact
         run: nix develop --no-update-lock-file .#apple -c ./scripts/ci/ios-onnxruntime.sh
         timeout-minutes: 90
+
+      - name: Save ONNX Runtime iOS artifact
+        if: steps.onnx.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: apps/maple-research/frontend/src-tauri/onnxruntime-ios
+          key: ${{ steps.onnx.outputs.cache-primary-key }}
 
       - name: Build Tauri iOS App (unsigned)
         run: nix develop --no-update-lock-file .#apple -c ./scripts/ci/ios-pr.sh
