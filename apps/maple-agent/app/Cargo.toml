@@ -1,0 +1,150 @@
+[package]
+name = "maple-agent-app"
+description = "Native Maple desktop app (gpui frontend over the maple-agent runtime)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "maple-agent"
+path = "src/main.rs"
+
+[features]
+default = ["desktop", "acp", "proxy"]
+# The gpui window. Without it the binary is headless and needs no display
+# libraries; only `acp` and `proxy` modes remain.
+desktop = [
+    "dep:maple-agent-updater",
+    "dep:fluent-bundle",
+    "dep:unic-langid",
+    "dep:sys-locale",
+    "dep:gpui",
+    "dep:icu_segmenter",
+    "dep:gpui-platform",
+    "dep:image",
+    "dep:base64",
+    "dep:iana-time-zone",
+    "dep:unicode-segmentation",
+    "dep:pulldown-cmark",
+    "dep:cpal",
+    "dep:rodio",
+    "dep:spellbook",
+    "dep:wayland-client",
+    "dep:tray-icon",
+    "dep:zbus",
+    "dep:ashpd",
+    "dep:futures-lite",
+    "dep:objc",
+    "dep:raw-window-handle",
+]
+# `maple-agent acp`: the Agent Client Protocol server on stdio.
+acp = ["maple-agent/acp"]
+# `maple-agent proxy`: the OpenAI-compatible HTTP endpoint.
+proxy = ["dep:maple-proxy", "dep:axum", "dep:tower-http", "dep:hyper", "dep:hyper-util", "dep:futures-util"]
+
+[dependencies]
+fluent-bundle = { version = "0.16", optional = true }
+unic-langid = { version = "0.9", optional = true }
+sys-locale = { version = "0.3", optional = true }
+dirs = "6"
+maple-agent = { path = "../crates/maple-agent", default-features = false }
+maple-billing = { path = "../crates/maple-billing" }
+maple-agent-updater = { path = "../crates/maple-agent-updater", optional = true }
+# gpui is pinned to a standalone zed-industries/gpui commit past 0.3.0
+# (crates.io 0.3.0 still ships accesskit_macos 0.26.3 and lacks post-0.3.0
+# fixes). `stacker` keeps gpui growing the stack under deep element trees.
+# `profiler` keeps gpui's frame timings, which `MAPLE_FRAME_STATS` draws over
+# the window; Zed ships with both on.
+gpui = { version = "0.3.0", git = "https://github.com/zed-industries/gpui", rev = "edf25d5cdbacf1faa3eaf9cd4923fc40fde7d798", features = ["stacker", "profiler"], optional = true }
+# The application factory for that gpui revision; it lives one crate over.
+# `font-kit` selects the native text system on macOS; without it this gpui
+# revision draws no text at all.
+gpui-platform = { package = "gpui_platform", version = "0.3.0", git = "https://github.com/zed-industries/gpui", rev = "edf25d5cdbacf1faa3eaf9cd4923fc40fde7d798", features = ["font-kit", "wayland", "x11"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"], optional = true }
+# The line breaker gpui wraps text with, at gpui's version, so markdown
+# tables measure unbreakable runs by the same rule.
+icu_segmenter = { version = "2.3.0", default-features = false, features = ["compiled_data"], optional = true }
+base64 = { version = "0.22", optional = true }
+httparse = "1"
+rand = "0.8.6"
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tokio-util = { workspace = true }
+semver = "1"
+log = { workspace = true }
+env_logger = "0.11"
+webbrowser = "1"
+maple-sdk = { workspace = true }
+uuid = { version = "1", features = ["v4", "v7"] }
+unicode-segmentation = { version = "1", optional = true }
+pulldown-cmark = { version = "0.13.6", default-features = false, optional = true }
+cpal = { version = "0.17", optional = true }
+rodio = { version = "0.22", default-features = false, features = ["playback", "wav"], optional = true }
+spellbook = { version = "0.4", optional = true }
+chrono = { workspace = true }
+# The IANA zone the Usage page asks billing to bucket days in.
+iana-time-zone = { version = "0.1", optional = true }
+clap = { version = "4", features = ["derive", "env"] }
+# Hidden password prompt for `maple-agent login`.
+rpassword = "7"
+hostname = "0.4"
+maple-proxy = { workspace = true, optional = true }
+reqwest = { workspace = true, features = ["json"] }
+rustls = { workspace = true }
+percent-encoding = "2"
+url = "2.5"
+iroh = { version = "=1.3.0", default-features = false, features = ["tls-aws-lc-rs"] }
+pake-cpace = { git = "https://github.com/1Password/cpace", rev = "7e2e42c7d359969f4356292c2bd2cf3ff6eeeecc" }
+zeroize = { workspace = true }
+axum = { version = "0.8", optional = true }
+tower-http = { version = "0.6", features = ["cors"], optional = true }
+hyper = { version = "1", features = ["http1", "server"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio", "service"], optional = true }
+futures-util = { workspace = true, optional = true }
+
+# Used only to ask the compositor whether it draws window decorations; see
+# `ui::decorations`. gpui cannot answer that question.
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = { version = "0.31", optional = true }
+zbus = { version = "=5.19.0", optional = true }
+# Portal requests run only in the credential-free theme and file-chooser
+# helpers. The GUI uses ashpd only to export its window as a dialog parent.
+ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "settings", "file_chooser", "wayland"], optional = true }
+futures-lite = { version = "2", optional = true }
+raw-window-handle = { version = "0.6", optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+tray-icon = { version = "=0.26.1", default-features = false, features = ["ksni"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc = { version = "=0.2.7", optional = true }
+raw-window-handle = { version = "0.6", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Memory", "Win32_System_Threading", "Win32_System_ErrorReporting", "Win32_System_SystemInformation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+base64 = "0.22"
+fluent-syntax = "0.12"
+syn = { version = "2", features = ["full", "visit"] }
+tempfile = "3"
+parking_lot = "0.12"
+# The gpui test harness. Keep this out of [dependencies]: with test-support on,
+# App::shutdown skips the on_app_quit futures and logs a timeout on every quit.
+gpui = { version = "0.3.0", git = "https://github.com/zed-industries/gpui", rev = "edf25d5cdbacf1faa3eaf9cd4923fc40fde7d798", features = ["test-support"] }
+
+[build-dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "=3.0.11"

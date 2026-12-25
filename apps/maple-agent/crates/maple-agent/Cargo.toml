@@ -1,0 +1,102 @@
+[package]
+name = "maple-agent"
+description = "Transport-neutral Maple agent runtime on the Pi crates: sessions, provider, tools"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["acp"]
+# The Agent Client Protocol server (`maple_agent::acp`).
+acp = ["dep:agent-client-protocol"]
+# Explicit synthetic-fixture diagnostics; absent from product package builds.
+store-bench = []
+
+[dependencies]
+maple-agent-kdf = { path = "../maple-agent-kdf" }
+maple-code-mode = { path = "../maple-code-mode" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+http = { workspace = true }
+reqwest = { workspace = true }
+bytes = "1"
+base64 = "0.22"
+chrono = { workspace = true }
+dirs = "6"
+icu_properties = "2.1.1"
+agent-client-protocol = { version = "=5.4.0", optional = true, default-features = false, features = ["unstable_end_turn_token_usage", "unstable_mcp_over_acp"] }
+rand = "0.8.6"
+rusqlite = { workspace = true }
+libsqlite3-sys = { workspace = true }
+chacha20poly1305 = { version = "=0.11.0", features = ["zeroize"] }
+zeroize = { workspace = true }
+unicode-normalization = "0.1"
+zxcvbn = { version = "=3.1.1", default-features = false }
+zstd = "0.13.6"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+hex = "0.4"
+httparse = "1"
+# Native Tinfoil Bunker offline attestation (SEV-SNP/TDX + Sigstore) and pure-Rust SSH.
+# Pinned to tinfoilsh/tinfoil-rs v0.3.1 (releases are git tags, not published to crates.io).
+tinfoil-verifier = { git = "https://github.com/tinfoilsh/tinfoil-rs.git", rev = "f700e45458f6927f02213d3234fae16ec16588c6", package = "tinfoil-verifier" }
+russh = { version = "0.66.1", default-features = false, features = ["aws-lc-rs", "cipher-aes-gcm", "cipher-aes-ctr", "kex-ecdh", "kex-mlkem", "key-ecdsa"] }
+spki = { version = "0.7", default-features = false, features = ["alloc"] }
+tempfile = "3"
+maple-sdk = { workspace = true }
+pulldown-cmark = { version = "0.13.6", default-features = false }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# MCP clients for the account's servers: stdio pipes Maple spawns itself, and streamable HTTP.
+rmcp = { version = "=3.9.0", default-features = false, features = ["client", "auth", "transport-async-rw", "transport-streamable-http-client-reqwest"] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+sse-stream = "=0.2.6"
+pi-ai = { path = "../pi-ai", default-features = false }
+pi-agent-core = { path = "../pi-agent-core" }
+pi-coding-agent = { path = "../pi-coding-agent" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+process-wrap = { version = "=9.1.0", default-features = false, features = ["tokio1", "process-session"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_Storage_FileSystem"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+# CUA's native SDK is not published to crates.io yet. Pin the trycua/cua
+# main release commit for cua-driver-rs 0.85.1 (#10248) so Maple's embedded
+# runtime remains reproducible. Keep the ashpd async-io backend
+# (trycua/cua#3687) on Linux.
+# Windows uses the SDK's UI Automation, SendInput and Windows.Graphics.Capture
+# backend, which needs no extra features.
+cua-driver-sdk = { git = "https://github.com/trycua/cua.git", rev = "28c5b9f4aa92bc3195cc85cfcfd1ed844c2def6f", package = "cua-driver-sdk" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Ask the session bus whether the GNOME compositor helper is loaded. It is
+# already in the dependency tree through the SDK, so this adds no build cost.
+zbus = { version = "5.19", default-features = false, features = ["blocking-api", "tokio"] }
+# The same pinned revision supplies the Linux backend: AT-SPI over D-Bus for
+# the accessibility tree, the desktop portal for screenshots, and libei for
+# input. `portal-input` is pure Rust plus libxkbcommon, which the Linux build
+# already links, so it stays on by default. PipeWire per-window capture needs
+# libpipewire and libspa headers at build time and is deliberately left off;
+# full-screen portal screenshots do not need it.
+cua-driver-sdk = { git = "https://github.com/trycua/cua.git", rev = "28c5b9f4aa92bc3195cc85cfcfd1ed844c2def6f", package = "cua-driver-sdk", features = ["portal-input"] }
+
+[dev-dependencies]
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+hkdf = "0.12"
+axum = "0.8"
+ciborium = "0.2"
+
+[build-dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

@@ -1,0 +1,226 @@
+# Task runner for Maple Agent. Run `just` to list the recipes.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+export CARGO_TERM_COLOR := "always"
+
+# Share Cargo intermediate artifacts across Agent worktrees. Final
+# binaries stay in this checkout's target/. Skip in CI, when disabled, or
+# when CARGO_BUILD_BUILD_DIR is already set. rustc host+version keep
+# incompatible toolchains in separate caches.
+export CARGO_BUILD_BUILD_DIR := `if [ -n "${CARGO_BUILD_BUILD_DIR:-}" ]; then printf "%s" "$CARGO_BUILD_BUILD_DIR"; elif [ -n "${CI:-}" ] || [ "${MAPLE_DISABLE_SHARED_CARGO_BUILD_DIR:-0}" = "1" ]; then printf target; elif command -v rustc >/dev/null 2>&1; then printf "%s/.cache/cargo-build/maple-agent/%s/rust-%s" "$HOME" "$(rustc -vV | awk '/^host:/{print $2}')" "$(rustc --version | awk '{print $2}')"; else printf target; fi`
+
+headless := "--no-default-features --features acp,proxy"
+
+# List the recipes.
+default:
+    @just --list --unsorted
+
+# Full synthetic final-schema measurements (2k tasks / 1M entries), both modes.
+# Arguments such as `seed --tasks ...` select the explicit stopped-profile tool.
+store-bench *ARGS:
+    cargo run --release --locked -p store-bench -- {{if ARGS == "" { "--full" } else { ARGS }}}
+
+# Small actual-Durable workload; unknown runner baselines remain explicitly pending.
+store-bench-ci:
+    cargo run --release --locked -p store-bench -- --ci --output target/store-bench-ci.json
+    python3 crates/store-bench/scripts/evaluate.py target/store-bench-ci.json --profile linux-ci
+    python3 -m unittest discover -s crates/store-bench/tests -p 'test_*.py'
+
+# Run the checks of CI's Linux Agent lanes (agent-lint, agent-test, agent-full-linux).
+ci: ci-lint ci-test ci-extra
+
+# The ci.yml agent-lint lane: format, clippy for every feature set and the dependency graph.
+ci-lint: fmt-check git-metadata-test
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo clippy -p maple-agent-app --all-targets --locked {{headless}} -- -D warnings
+    cargo clippy -p maple-agent-app --locked --no-default-features --features acp -- -D warnings
+    cargo clippy -p maple-agent-app --locked --no-default-features --features proxy -- -D warnings
+    metadata="$(mktemp)"; trap 'rm -f "$metadata"' EXIT; \
+      cargo metadata --locked --format-version 1 > "$metadata"; \
+      python3 ../../scripts/ci/verify-agent-rust-deps.py "$metadata"; \
+      python3 scripts/verify-sqlcipher-build.py "$metadata"
+
+# The ci.yml agent-test lane; `cargo test` builds the examples, ci-lint's clippy checks the benches.
+ci-test: python-test
+    cargo test --workspace --locked
+
+# The ci.yml agent-full-linux lane: every target built, and the headless tests.
+ci-extra:
+    cargo build --workspace --all-targets --locked
+    cargo test -p maple-agent-app --locked {{headless}}
+
+# The ci.yml agent-supply-chain lane: SQLCipher sources, per-target advisories and bans.
+supply-chain:
+    python3 -m unittest discover -s dependencies/sqlcipher -p 'test_*.py'
+    metadata="$(mktemp)"; trap 'rm -f "$metadata"' EXIT; \
+      cargo metadata --locked --format-version 1 > "$metadata"; \
+      python3 dependencies/sqlcipher/verify_sources.py --metadata "$metadata"; \
+      python3 dependencies/sqlcipher/verify_sqlcipher.py --metadata "$metadata"
+    python3 scripts/audit-sqlcipher-dependencies.py
+
+# The ci.yml agent-package-linux/macos lanes: an unsigned Dev package, built like master's.
+package-rehearsal:
+    ./scripts/build-release.sh dev
+    ./scripts/package-release.sh dev --unsigned
+
+# Exercise the production Git metadata helper without compiling the app graph.
+git-metadata-test:
+    python3 scripts/test_git_metadata.py
+
+# Prepare the pinned CPython runtime the code-mode worker tests and debug builds use.
+python-prepare:
+    python3 scripts/prepare-python.py
+
+# Run the focused Python protocol/language suite on the prepared interpreter.
+python-test: python-prepare
+    python3 scripts/test_prepare_python.py
+    python3 scripts/test-python-worker.py
+
+# Exercise the prepared worker using the same package resolver as the app.
+code-mode-smoke: python-prepare
+    cargo run -p maple-code-mode --bin code-mode-smoke --locked
+
+# Format all code.
+fmt:
+    cargo fmt --all
+
+# Check that all code is formatted.
+fmt-check:
+    cargo fmt --all -- --check
+
+# Run clippy for the workspace and for each feature set that CI checks.
+clippy:
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo clippy -p maple-agent-app --all-targets --locked {{headless}} -- -D warnings
+    cargo clippy -p maple-agent-app --locked --no-default-features --features acp -- -D warnings
+    cargo clippy -p maple-agent-app --locked --no-default-features --features proxy -- -D warnings
+
+# Build and run the tests for the workspace and for the headless build.
+test: python-test
+    cargo build --workspace --all-targets --locked
+    cargo test --workspace --locked
+    cargo test -p maple-agent-app --locked {{headless}}
+
+# Record that a translated catalog matches the current English, after updating
+# the messages the catalog test lists.
+translations-reviewed LOCALE:
+    MAPLE_TRANSLATION_LOCALE={{LOCALE}} cargo test -p maple-agent-app --locked --bin maple-agent ui::i18n::tests::record_reviewed_translations -- --ignored --exact
+
+# Record what Neovim does for each composer Vim case, using the Neovim this
+# flake pins. Run after adding a case to the file.
+vim-cases:
+    nix shell --inputs-from . nixpkgs#neovim -c nvim --clean --headless -l scripts/record-vim-cases.lua app/src/ui/text_input/vim_neovim_cases.json
+
+# Score the permission classifier on labelled tool calls, against live
+# models, at a gentle pace. See docs/permissions.md for what it needs.
+permission-eval:
+    cargo test -p maple-agent --locked --lib agent::permissions::eval -- --ignored --nocapture
+
+# Build the debug binary, with the pinned CPython beside it for the python tool.
+build: python-prepare
+    cargo build -p maple-agent-app
+
+# Stage the debug binary in a stable macOS app bundle. A stable bundle identity
+# is required for honest Accessibility and Screen Recording permission tests.
+debug-app: build code-mode-smoke
+    ./scripts/macos-debug-app.sh
+
+# Build the release binary.
+release:
+    cargo build --release -p maple-agent-app --locked
+
+# Build an immutable Dev or Prod profile without any signing credentials.
+build-release PROFILE:
+    ./scripts/build-release.sh {{PROFILE}}
+
+# Package the already built profile; --unsigned is for unprivileged PR checks.
+package-release PROFILE *ARGS:
+    ./scripts/package-release.sh {{PROFILE}} {{ARGS}}
+
+# Build a release binary that keeps symbols for backtraces.
+release-debug:
+    CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_DEBUG=line-tables-only \
+        cargo build --release -p maple-agent-app --locked
+
+# Build the headless binary (acp and proxy modes, no window).
+headless:
+    cargo build --release -p maple-agent-app --locked {{headless}}
+
+# Build and run the debug binary with debug logs for the app.
+run *ARGS: build
+    ./target/debug/maple-agent host stop
+    RUST_LOG=warn,maple_agent=debug ./target/debug/maple-agent {{ARGS}}
+
+# Build the release binary and copy it to dist/ with a version, commit, and SHA-256.
+dist: release
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+    rev=$(git rev-parse --short HEAD)
+    dirty=""
+    if [ -n "$(git status --porcelain)" ]; then dirty="-dirty"; fi
+    case "$(uname -s)-$(uname -m)" in
+        Linux-x86_64) target=linux-x86_64 ;;
+        Darwin-arm64) target=macos-aarch64 ;;
+        Darwin-x86_64) target=macos-x86_64 ;;
+        *) target="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)" ;;
+    esac
+    name="maple-agent-${version}-${rev}${dirty}-${target}"
+    mkdir -p dist
+    cp target/release/maple-agent "dist/${name}"
+    (cd dist && shasum -a 256 "${name}" | tee "${name}.sha256")
+
+# Remove this checkout's target/ without wiping the shared Cargo cache.
+clean-local:
+    CARGO_BUILD_BUILD_DIR=target cargo clean
+
+# Increment the Maple Work patch version in Cargo.toml and Cargo.lock, then verify locked metadata.
+bump-patch:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    python3 - <<'PY'
+    from pathlib import Path
+    import re, tomllib
+
+    toml_path = Path("Cargo.toml")
+    toml_text = toml_path.read_text()
+    data = tomllib.loads(toml_text)
+    current = data["workspace"]["package"]["version"]
+    major, minor, patch = (int(part) for part in current.split("."))
+    nxt = f"{major}.{minor}.{patch + 1}"
+
+    new_toml, count = re.subn(
+        r'(\[workspace\.package\]\n(?:[^\[]*?\n)?)version = "' + re.escape(current) + '"',
+        rf'\g<1>version = "{nxt}"',
+        toml_text,
+        count=1,
+    )
+    assert count == 1, f"failed to update [workspace.package].version from {current}"
+    toml_path.write_text(new_toml)
+
+    members = {
+        pkg["name"]
+        for m in data["workspace"]["members"]
+        for pkg in (tomllib.loads((Path(m) / "Cargo.toml").read_text())["package"],)
+        if pkg.get("version") == {"workspace": True}
+    }
+    assert members, "no workspace-versioned members found"
+    lock_path = Path("Cargo.lock")
+    lines = lock_path.read_text().splitlines(keepends=True)
+    updated = set()
+    for i in range(len(lines) - 1):
+        match = re.match(r'^name = "([^"]+)"\n$', lines[i])
+        if match and match.group(1) in members:
+            assert lines[i + 1] == f'version = "{current}"\n', f"unexpected version for {match.group(1)}: {lines[i + 1]!r}"
+            lines[i + 1] = f'version = "{nxt}"\n'
+            updated.add(match.group(1))
+    assert updated == members, f"missing Cargo.lock entries: {sorted(members - updated)}"
+    lock_path.write_text("".join(lines))
+    print(f"Bumped Maple Work {current} -> {nxt} ({len(updated)} workspace crates)")
+    PY
+    cargo metadata --locked --format-version 1 >/dev/null
+
+# Remove this checkout's target/ and dist/. Keeps the shared Cargo cache.
+clean: clean-local
+    rm -rf dist

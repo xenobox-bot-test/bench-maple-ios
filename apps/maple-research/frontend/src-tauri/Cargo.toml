@@ -1,0 +1,136 @@
+[package]
+name = "maple"
+version = "3.4.15"
+description = "Maple AI"
+authors = ["tony@trymaple.ai"]
+license = "MIT"
+repository = "https://github.com/MaplePrivacyLabs/Maple"
+edition = "2021"
+rust-version = "1.94.1"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7.3", features = [] }
+plist = "1"
+serde_json = "1.0"
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.12.4", features = [] }
+tauri-plugin-log = "2.10.1"
+# Keep Android deep links on the last known-working plugin behavior.
+# tauri-plugin-deep-link 2.4.9 added Android-side config filtering that drops
+# our existing cloud.opensecret.maple:// OAuth callback before Rust receives it.
+tauri-plugin-deep-link = "=2.4.7"
+tauri-plugin-opener = "2.7.2"
+tauri-plugin-os = "2.4.0"
+tokio = { version = "1.0", features = ["fs", "io-util", "net", "sync", "rt-multi-thread", "macros", "time"] }
+anyhow = "1.0"
+# Reading-only feature set: omits `writer` and `ocr-download`/`ureq` while preserving `icc`, `legacy-crypto`, `ocr-ort`, and `rendering`.
+pdf_oxide = { version = "=0.3.74", git = "https://github.com/OpenSecretCloud/pdf_oxide.git", rev = "556f5a126a0482c37fc8e8dddd5bace7e7e37008", default-features = false, features = ["icc", "legacy-crypto", "ocr-ort", "rendering"] }
+# Keep the pre-1.0 Word parser exact-pinned. office_oxide is already in the
+# PDFOxide graph; Maple adds strict DOC/DOCX container and semantic guards.
+office_oxide = { version = "=0.1.15", default-features = false }
+# Maple canonicalizes legacy CFB containers before office_oxide sees them.
+cfb = "=0.14.0"
+quick-xml = "=0.41.0"
+zip = { version = "=9.0.5", default-features = false, features = ["deflate"] }
+image = { version = "0.25", default-features = false }
+base64 = "0.22"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "system-proxy"] }
+rustls = { version = "0.23.27", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+sha2 = "0.10"
+getrandom = "0.4"
+maple-sdk = { path = "../../../../sdk/rust", default-features = false }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "android"))'.dependencies]
+# PDF OCR uses Maple's explicitly packaged ONNX Runtime. The loader policy
+# lives in Maple so iOS can retain static linkage below.
+ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "ndarray", "load-dynamic"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+# Maple publishes raw Windows installers and Linux AppImages, so it does not
+# need the updater's legacy ZIP / AppImage.tar.gz handlers or their ZIP dependency.
+# `rustls-tls` is omitted because `install_rustls_crypto_provider()` installs
+# `aws-lc-rs` before the updater runs; keep `system-proxy` explicitly.
+tauri-plugin-updater = { version = "2.14.0", default-features = false, features = ["system-proxy"] }
+# single-instance 2.4.1+ needs deep-link >= 2.4.8, so it stays on the newest release
+# that resolves with the deep-link pin above.
+tauri-plugin-single-instance = { version = "=2.4.0", features = ["deep-link"] }
+tauri-plugin-dialog = "2.8.4"
+maple-proxy = { version = "0.6.0", path = "../../../../proxy", default-features = false }
+axum = "0.8"
+tower-http = { version = "0.6", features = ["cors"] }
+tempfile = "3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Let AppKit persist the frame in its native point coordinate space. This
+# avoids physical-pixel scaling errors on Retina and mixed-DPI displays.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+tauri-plugin-sign-in-with-apple = "1.0.2"
+tauri-plugin-iap = { path = "plugins/tauri-plugin-iap" }
+# We build ONNX Runtime 1.23.2 from source for iOS (see scripts/build-ios-onnxruntime.sh)
+# We disable download-binaries and copy-dylibs since we link our own xcframework
+# PDF OCR needs "std" for Error trait impl and file operations, and "ndarray"
+# for tensor creation.
+ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "ndarray"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-roots = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Store the proxy API key in Windows Credential Manager rather than as
+# plaintext in the roaming %APPDATA% config (which can sync across machines).
+keyring = { version = "3", features = ["windows-native"] }
+
+[patch.crates-io]
+# The embedded proxy requires `maple-sdk` from the registry; resolve it to the same
+# in-tree source as the dependency above (docs/sdk-publishing.md).
+maple-sdk = { path = "../../../../sdk/rust" }
+# Local patch for tao 0.37.1 Android intent crashes. tauri-apps/tao#1217 was
+# closed by #1224, which only made getType() null-safe: 0.37.1 still unwraps
+# getIntent, getAction, ClipData items and EXTRA_STREAM, so a null launch intent
+# from real Android launch/deep-link flows aborts the process before
+# tauri-plugin-deep-link sees OAuth/payment redirects. Remove the patch once
+# upstream stops unwrapping those calls.
+#
+# It also carries tauri-apps/tao#1376 for iOS: in the scene life cycle a URL that
+# cold-launches the app arrives in the scene connection options, which tao 0.37
+# ignores, so OAuth callbacks that relaunch Maple were dropped.
+#
+# Vendored from crates.io tao 0.37.1 (sha256
+# f37f381f4e048e6cdf038b5705f8cf14ad108279d46eb968140a7b291aba9400, upstream
+# 37b7e8bc90a0); Maple's changes follow the vendoring commit. The vendored
+# library uses this application's Cargo.lock; its upstream standalone lockfile
+# is intentionally omitted.
+tao = { path = "patches/tao-0.37.1" }
+# tauri-plugin-sign-in-with-apple 1.0.2 (last release 2024-11) declares its Swift
+# entry point `@_cdecl("init_plugin_sign_in_with_apple") func initPlugin()` with
+# internal visibility. Xcode 27 release builds need these entry points `public`
+# to link (Tauri 2.12.3 made its own public: tauri-apps/tauri#16130); the
+# vendored copy only adds that keyword. Remove once upstream publishes the fix.
+tauri-plugin-sign-in-with-apple = { path = "patches/tauri-plugin-sign-in-with-apple-1.0.2" }
+
+# Cargo strips build scripts and proc-macros whenever their profile has no debug info
+# (release, and dev under CI's CARGO_PROFILE_DEV_DEBUG=0), using rustc's rust-objcopy,
+# which can leave a dylib's LINKEDIT string table 4-byte aligned. macOS 27 refuses to
+# load such dylibs when they are linked against its SDK, and every build loads its
+# proc-macros as dylibs. They never ship, so leave them unstripped. Remove once the
+# root flake pins Rust 1.98 or newer: its stripped proc-macros stay 8-byte aligned,
+# which is why the Agent needs no override (llvm/llvm-project#203680).
+[profile.dev.build-override]
+strip = false
+
+[profile.release.build-override]
+strip = false

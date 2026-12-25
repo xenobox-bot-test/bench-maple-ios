@@ -1,0 +1,4 @@
+interface:
+  display_name: "Validate Maple clients"
+  short_description: "Select client checks and runtime smoke tests"
+  default_prompt: "Use $validate-maple to verify the affected client behavior and identify remaining gaps."

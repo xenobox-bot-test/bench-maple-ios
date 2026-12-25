@@ -1,0 +1,4 @@
+interface:
+  display_name: "Develop Maple Research"
+  short_description: "Build Research web, desktop and mobile features"
+  default_prompt: "Use $develop-maple to implement this Research client change."
